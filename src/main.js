@@ -56,9 +56,10 @@ const I18N = {
 }
 // El idioma lo manda el <dotrino-topbar> (persiste en 'dotrino.lang' y emite
 // 'dotrino-lang'); la app solo lo lee y re-renderiza. Sin toggle propio.
-const topbar = document.getElementById('topbar')
+const topbar = /** @type {import('@dotrino/topbar').DotrinoTopbar | null} */ (document.getElementById('topbar'))
 const installBtn = document.getElementById('install')
 
+/** @returns {'es' | 'en'} */
 function resolveLang () {
   const l = topbar?.lang
   if (l === 'es' || l === 'en') return l
@@ -71,13 +72,18 @@ let lang = resolveLang()
 const t = () => I18N[lang]
 
 /* ---------------- estado ---------------- */
+/** @typedef {keyof typeof I18N.es.types} QrType */
+/** @typedef {'L' | 'M' | 'Q' | 'H'} EccLevel */
+/** @type {QrType[]} */
 const TYPES = ['text', 'wifi', 'email', 'tel', 'sms', 'geo', 'vcard']
+/** @type {{ type: QrType, ecc: EccLevel, fg: string, bg: string, text: string }} */
 const state = { type: 'text', ecc: 'M', fg: '#101417', bg: '#ffffff', text: '' }
+/** @type {boolean[][] | null} */
 let lastMatrix = null
 
 /* ---------------- construcción del payload ---------------- */
-const v = (id) => (document.getElementById(id)?.value || '').trim()
-const wifiEsc = (s) => s.replace(/([\\;,:"])/g, '\\$1')
+const v = (/** @type {string} */ id) => (/** @type {HTMLInputElement | null} */ (document.getElementById(id))?.value || '').trim()
+const wifiEsc = (/** @type {string} */ s) => s.replace(/([\\;,:"])/g, '\\$1')
 function buildPayload () {
   switch (state.type) {
     case 'text': return v('f_text')
@@ -85,7 +91,7 @@ function buildPayload () {
       const ssid = v('f_ssid'); if (!ssid) return ''
       const enc = v('f_enc') || 'WPA'
       const pass = v('f_pass')
-      const hidden = document.getElementById('f_hidden')?.checked ? 'true' : 'false'
+      const hidden = /** @type {HTMLInputElement | null} */ (document.getElementById('f_hidden'))?.checked ? 'true' : 'false'
       return `WIFI:T:${enc};S:${wifiEsc(ssid)};${enc === 'nopass' ? '' : 'P:' + wifiEsc(pass) + ';'}H:${hidden};;`
     }
     case 'email': {
@@ -115,16 +121,22 @@ function buildPayload () {
 
 /* ---------------- matriz + dibujo ---------------- */
 // La matriz sale del pilar (@dotrino/qr, ya en UTF-8); aquí solo se pinta con los colores elegidos.
-const buildMatrix = (text, ecc) => qrMatrix(text, { ecc })
+const buildMatrix = (/** @type {string} */ text, /** @type {EccLevel} */ ecc) => qrMatrix(text, { ecc })
 const MARGIN = 4
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @param {boolean[][]} matrix
+ * @param {number} scale
+ */
 function drawCanvas (canvas, matrix, scale) {
   const n = matrix.length, size = (n + MARGIN * 2) * scale
   canvas.width = size; canvas.height = size
-  const ctx = canvas.getContext('2d')
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'))  // '2d' siempre existe
   ctx.fillStyle = state.bg; ctx.fillRect(0, 0, size, size)
   ctx.fillStyle = state.fg
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (matrix[r][c]) ctx.fillRect((c + MARGIN) * scale, (r + MARGIN) * scale, scale, scale)
 }
+/** @param {boolean[][]} matrix */
 function buildSVG (matrix) {
   const n = matrix.length, dim = n + MARGIN * 2
   let rects = ''
@@ -133,12 +145,13 @@ function buildSVG (matrix) {
 }
 
 /* ---------------- UI ---------------- */
-const app = document.getElementById('app')
+const app = /** @type {HTMLElement} */ (document.getElementById('app'))  // está en index.html
 
+/** @param {QrType} type */
 function fieldsFor (type) {
   const _ = t().f
-  const inp = (id, label, attrs = '') => `<label class="field"><span>${label}</span><input id="${id}" ${attrs} /></label>`
-  const ta = (id, label, ph = '') => `<label class="field"><span>${label}</span><textarea id="${id}" rows="3" placeholder="${escAttr(ph)}"></textarea></label>`
+  const inp = (/** @type {string} */ id, /** @type {string} */ label, attrs = '') => `<label class="field"><span>${label}</span><input id="${id}" ${attrs} /></label>`
+  const ta = (/** @type {string} */ id, /** @type {string} */ label, ph = '') => `<label class="field"><span>${label}</span><textarea id="${id}" rows="3" placeholder="${escAttr(ph)}"></textarea></label>`
   switch (type) {
     case 'text': return ta('f_text', _.text, t().placeholder.text)
     case 'wifi': return `
@@ -207,16 +220,20 @@ function render () {
 /* ---------------- cableado ---------------- */
 function wire () {
   app.querySelectorAll('[data-type]').forEach((b) =>
-    b.addEventListener('click', () => { state.type = b.dataset.type; render() }))
+    b.addEventListener('click', () => { state.type = /** @type {QrType} */ (/** @type {HTMLElement} */ (b).dataset.type); render() }))
 
-  app.querySelector('#fields').addEventListener('input', update)
+  const fields = /** @type {HTMLElement} */ (app.querySelector('#fields'))
+  fields.addEventListener('input', update)
 
-  const fg = app.querySelector('#o_fg'), bg = app.querySelector('#o_bg'), ecc = app.querySelector('#o_ecc')
+  const fg = /** @type {HTMLInputElement} */ (app.querySelector('#o_fg'))
+  const bg = /** @type {HTMLInputElement} */ (app.querySelector('#o_bg'))
+  const ecc = /** @type {HTMLSelectElement} */ (app.querySelector('#o_ecc'))
   fg.addEventListener('input', () => { state.fg = fg.value; update() })
   bg.addEventListener('input', () => { state.bg = bg.value; update() })
-  ecc.addEventListener('change', () => { state.ecc = ecc.value; update() })
+  ecc.addEventListener('change', () => { state.ecc = /** @type {EccLevel} */ (ecc.value); update() })
 
-  app.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', () => {
+  app.querySelectorAll('[data-act]').forEach((node) => node.addEventListener('click', () => {
+    const el = /** @type {HTMLElement} */ (node)
     const act = el.dataset.act
     if (act === 'png') downloadPng()
     else if (act === 'svg') downloadSvg()
@@ -228,8 +245,9 @@ function wire () {
 function update () {
   const text = buildPayload()
   state.text = text
-  const canvas = app.querySelector('#qr')
-  const empty = app.querySelector('#empty')
+  const canvas = /** @type {HTMLCanvasElement} */ (app.querySelector('#qr'))
+  const empty = /** @type {HTMLElement} */ (app.querySelector('#empty'))
+  /** @type {NodeListOf<HTMLButtonElement>} */
   const actions = app.querySelectorAll('[data-act]')
   if (!text) {
     lastMatrix = null
@@ -238,9 +256,10 @@ function update () {
     return
   }
   try {
-    lastMatrix = buildMatrix(text, state.ecc)
-    const scale = Math.max(3, Math.floor(280 / (lastMatrix.length + MARGIN * 2)))
-    drawCanvas(canvas, lastMatrix, scale)
+    const matrix = buildMatrix(text, state.ecc)
+    lastMatrix = matrix
+    const scale = Math.max(3, Math.floor(280 / (matrix.length + MARGIN * 2)))
+    drawCanvas(canvas, matrix, scale)
     canvas.style.display = 'block'; empty.style.display = 'none'
     actions.forEach((b) => { b.disabled = false })
   } catch {
@@ -252,19 +271,21 @@ function update () {
 }
 
 /* ---------------- exportar ---------------- */
-function pngCanvas () {
+/** @param {boolean[][]} matrix */
+function pngCanvas (matrix) {
   const tmp = document.createElement('canvas')
-  const scale = Math.max(4, Math.ceil(1024 / (lastMatrix.length + MARGIN * 2)))
-  drawCanvas(tmp, lastMatrix, scale)
+  const scale = Math.max(4, Math.ceil(1024 / (matrix.length + MARGIN * 2)))
+  drawCanvas(tmp, matrix, scale)
   return tmp
 }
+/** @param {string} href @param {string} name */
 function triggerDownload (href, name) {
   const a = document.createElement('a'); a.href = href; a.download = name
   document.body.appendChild(a); a.click(); a.remove()
 }
 function downloadPng () {
   if (!lastMatrix) return
-  triggerDownload(pngCanvas().toDataURL('image/png'), 'qr.png')
+  triggerDownload(pngCanvas(lastMatrix).toDataURL('image/png'), 'qr.png')
 }
 function downloadSvg () {
   if (!lastMatrix) return
@@ -273,9 +294,10 @@ function downloadSvg () {
   triggerDownload(url, 'qr.svg')
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+/** @param {HTMLElement} btn */
 function copyImage (btn) {
   if (!lastMatrix || !navigator.clipboard?.write) return
-  pngCanvas().toBlob((blob) => {
+  pngCanvas(lastMatrix).toBlob((blob) => {
     if (!blob) return
     navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => {
       const old = btn.innerHTML
@@ -286,7 +308,7 @@ function copyImage (btn) {
 }
 function printQr () {
   if (!lastMatrix) return
-  const data = pngCanvas().toDataURL('image/png')
+  const data = pngCanvas(lastMatrix).toDataURL('image/png')
   const w = window.open('', '_blank')
   if (!w) return
   w.document.write(`<html><head><title>QR</title><style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh}img{max-width:90vmin;image-rendering:pixelated}</style></head><body><img src="${data}" onload="setTimeout(function(){window.print();window.close()},150)"/></body></html>`)
@@ -294,8 +316,8 @@ function printQr () {
 }
 
 /* ---------------- helpers / iconos ---------------- */
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const escAttr = (s) => esc(s).replace(/"/g, '&quot;')
+const esc = (/** @type {unknown} */ s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escAttr = (/** @type {unknown} */ s) => esc(s).replace(/"/g, '&quot;')
 const dlIcon = () => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>'
 const copyIcon = () => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
 const printIcon = () => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>'
